@@ -98,6 +98,8 @@ proxy_request "$viewer" fixture-visible --fail |
 printf 'Authorized application and extension request passed\n'
 
 denied_app=$(proxy_request "$viewer" fixture-hidden --output /dev/null --write-out '%{http_code}')
+"${client[@]}" --fail --oauth2-bearer "$no_invoke" "$base/api/v1/applications/fixture-visible" |
+  jq -e '.metadata.name == "fixture-visible"' > /dev/null
 denied_extension=$(proxy_request "$no_invoke" fixture-visible --output /dev/null --write-out '%{http_code}')
 printf 'Denied application status %s\nDenied extension status %s\n' "$denied_app" "$denied_extension"
 test "$denied_app" = 401

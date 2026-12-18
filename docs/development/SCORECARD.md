@@ -2,6 +2,8 @@
 
 Baseline ratings apply to `f087746`, assessed on 2026-12-18. They use the scale in [AGENTS.md](../../AGENTS.md) and the conditions and observed results in [EVIDENCE.md](EVIDENCE.md). Total **56/140**. The M0 handler change has limited backend scope. It leaves the baseline security rating unchanged pending real-host verification.
 
+M1-01 verified the pinned PR toolchain and default Helm package render. M2-01 has initial native proxy RBAC evidence on a disposable host. The score stays **56/140** pending broader regression, deployed compatibility, end-to-end tenant isolation, and artifact qualification evidence. [M1-01 results](EVIDENCE.md#2026-12-18-m1-01) · [Native proxy results](EVIDENCE.md#2026-12-18-m2-01-native-proxy-rbac)
+
 | Dimension | Score /10 | Evidence and gap | Next evidence |
 | --- | ---: | --- | --- |
 | Product vision | 7 | Plan and README define application-centric workflows and scope. Preview tests exercise primary inventory interactions. Operator/tenant workflows lack host validation. | Validate core use cases and acceptance with the supported host in M2/M5. |
