@@ -9,7 +9,7 @@ deploy_log_fixture() {
   CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o provider-image/provider "$repo_root/scripts/fixtures/log-provider.go"
   docker build -t argoorbit-log-provider:ci -f - provider-image <<'DOCKERFILE'
 FROM scratch
-COPY provider /provider
+COPY --chmod=0555 provider /provider
 USER 65532:65532
 ENTRYPOINT ["/provider"]
 DOCKERFILE

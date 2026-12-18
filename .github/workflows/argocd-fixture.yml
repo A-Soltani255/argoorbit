@@ -86,9 +86,11 @@ jobs:
             jq -er '(.Version // .version) | split("+")[0] | select(. == "v3.6.7")'
       - name: Check Argo CD proxy RBAC and scoped logs
         run: bash scripts/check-argocd-proxy-fixture.sh
-      - name: Show fixture pod status on failure
+      - name: Show fixture pod status and warnings on failure
         if: failure() && steps.tools.outcome == 'success'
-        run: kubectl --request-timeout=10s -n argocd get pods
+        run: |
+          kubectl --request-timeout=10s -n argocd get pods
+          kubectl --request-timeout=10s -n argocd get events --field-selector type=Warning
       - name: Remove disposable Kubernetes
         if: always() && steps.tools.outcome == 'success'
         run: kind delete cluster --name "$KIND_CLUSTER" --kubeconfig "$KUBECONFIG"
