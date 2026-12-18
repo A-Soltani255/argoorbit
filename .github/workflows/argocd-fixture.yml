@@ -3,8 +3,10 @@ on:
   pull_request:
     paths:
       - .github/workflows/argocd-fixture.yml
+      - scripts/check-argocd-proxy-fixture.sh
   workflow_dispatch:
-permissions: {}
+permissions:
+  contents: read
 defaults:
   run:
     shell: bash
@@ -17,6 +19,9 @@ jobs:
       KIND_EXPERIMENTAL_PROVIDER: docker
       KIND_CLUSTER: argoorbit-host
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install checksum-pinned Kind and kubectl
         id: tools
         run: |
@@ -43,6 +48,7 @@ jobs:
         run: |
           umask 077
           fixture=$(mktemp -d "$RUNNER_TEMP/argoorbit-host.XXXXXXXX")
+          printf 'ARGOORBIT_HOST_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
           cd "$fixture"
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 -o install.yaml \
             https://raw.githubusercontent.com/argoproj/argo-cd/803c55c4f03d8800ec228b9c24dd302c23df2ec1/manifests/install.yaml
@@ -54,7 +60,7 @@ jobs:
             install.yaml > pinned.yaml
           kubectl create namespace argocd
           openssl req -x509 -newkey rsa:2048 -noenc -days 1 -subj /CN=localhost \
-            -addext subjectAltName=IP:127.0.0.1 -keyout tls.key -out tls.crt
+            -addext subjectAltName=IP:127.0.0.1,DNS:argocd-server.argocd.svc -keyout tls.key -out tls.crt
           kubectl -n argocd create secret tls argocd-server-tls --cert=tls.crt --key=tls.key
           kubectl -n argocd apply --server-side -f pinned.yaml
           kubectl -n argocd wait --for=condition=Available deployment --all --timeout=300s
@@ -65,6 +71,8 @@ jobs:
           curl -fsS --cacert tls.crt --connect-timeout 3 --max-time 10 --retry 8 \
             --retry-connrefused --retry-max-time 30 https://127.0.0.1:18443/api/version |
             jq -er '(.Version // .version) | split("+")[0] | select(. == "v3.6.7")'
+      - name: Check Argo CD proxy RBAC with synthetic applications
+        run: bash scripts/check-argocd-proxy-fixture.sh
       - name: Show fixture pod status on failure
         if: failure() && steps.tools.outcome == 'success'
         run: kubectl --request-timeout=10s -n argocd get pods
