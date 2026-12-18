@@ -40,15 +40,27 @@ type Entry struct {
 	Message []string `json:"message"`
 }
 
+func singleHeader(headers http.Header, name string) string {
+	values := headers.Values(name)
+	if len(values) != 1 {
+		return ""
+	}
+	return values[0]
+}
+
 func (s *server) logs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-ArgoOrbit-Proxy-Key")), []byte(s.token)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(singleHeader(r.Header, "X-ArgoOrbit-Proxy-Key")), []byte(s.token)) != 1 {
 		http.Error(w, "forbidden", 403)
 		return
 	}
 	c := s.config
-	scope, ok := c.Applications[r.Header.Get("Argocd-Application-Name")]
-	if !ok || scope.Cluster != r.Header.Get("Argocd-Target-Cluster-Name") || scope.Project != r.Header.Get("Argocd-Project-Name") {
+	scope, ok := c.Applications[singleHeader(r.Header, "Argocd-Application-Name")]
+	// Static scopes apply only to named destinations. A server URL cannot
+	// establish the cluster name, even when both destination headers arrive.
+	if !ok || len(r.Header.Values("Argocd-Target-Cluster-URL")) != 0 ||
+		scope.Cluster != singleHeader(r.Header, "Argocd-Target-Cluster-Name") ||
+		scope.Project != singleHeader(r.Header, "Argocd-Project-Name") {
 		http.Error(w, "forbidden", 403)
 		return
 	}
