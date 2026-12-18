@@ -66,10 +66,11 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 -o install.yaml \
             https://raw.githubusercontent.com/argoproj/argo-cd/803c55c4f03d8800ec228b9c24dd302c23df2ec1/manifests/install.yaml
           printf '%s  %s\n' d66136c93d0bb5af563e5dc784dfdf1276e13a2e2dbcd559454c84ebebcfbb04 install.yaml | sha256sum --check
+          # The Docker Official Image serves the same amd64 manifest as the ECR mirror.
           sed \
             -e 's|quay.io/argoproj/argocd:v3\.6\.7|quay.io/argoproj/argocd@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910|g' \
             -e 's|ghcr.io/dexidp/dex:v2\.46\.0|ghcr.io/dexidp/dex@sha256:933fcd3f523338c847b88ef84a7145fb2fcb7b9917f08418612afeaaa2001777|g' \
-            -e 's|public.ecr.aws/docker/library/redis:8\.10\.1-alpine|public.ecr.aws/docker/library/redis@sha256:ef216d85ec44f4fdf7c0e6df2d1757a4734ed32fbb278cabd3181b5a27353b79|g' \
+            -e 's|public.ecr.aws/docker/library/redis:8\.10\.1-alpine|docker.io/library/redis@sha256:de4d18872bf67ad0bd62224a712263975ca1d53b9b1d0d5d076082e7fa887890|g' \
             install.yaml > pinned.yaml
           kubectl create namespace argocd
           openssl req -x509 -newkey rsa:2048 -noenc -days 1 -subj /CN=localhost \
