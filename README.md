@@ -22,6 +22,8 @@ Enable server.enable.proxy.extension and register an extension named argoorbit w
 
 Set the header value in `argocd-cm` to a Secret key reference such as `'$argoorbit.proxy.key'`. Store the matching secret value under `argoorbit.proxy.key` in `argocd-secret` and supply the same value to the backend through its existing credentials Secret. [Argo CD proxy header configuration](https://argo-cd.readthedocs.io/en/release-3.6/developer-guide/extensions/proxy-extensions/#extensionsbackendservicesheadersvalue-string)
 
+For an Elasticsearch endpoint using a private CA, create a ConfigMap in the ArgoOrbit release namespace with the PEM bundle at `ca.crt` and set the Helm value `providerCAConfigMap` to its name. Configure the Argo CD server's trust store separately for the ArgoOrbit service certificate. Restart the affected pods after replacing a trust bundle so the clients reload their roots.
+
 Limit log search to disposable environments with synthetic data until host isolation is qualified. Use an Argo CD version patched for [GHSA-fjhc-m6c2-3224](https://github.com/argoproj/argo-cd/security/advisories/GHSA-fjhc-m6c2-3224), and keep the backend private to Argo CD. Each log grant requires a named Application destination (`spec.destination.name`) that matches the configured `Cluster`. Server-address destinations, conflicting destination headers, and repeated identity headers receive HTTP 403. Inventory can still display Applications that use `spec.destination.server`.
 
 ## Status

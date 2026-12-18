@@ -2,6 +2,8 @@
 
 This model covers the implementation at `f087746` and the M0 hardening described in [ADR 0001](adr/0001-require-unambiguous-named-log-destination.md). It describes checked-in source and deployment templates. Deployment controls require separate runtime evidence.
 
+The M2 disposable fixture verified the Secret-backed proxy, private TLS trust, static log scope and chart ingress policy for its synthetic configuration. Dynamic tenant and workload ownership remains open, including Application recreation and cluster rebinding. [Runtime evidence](../development/EVIDENCE.md#2026-12-18-m2-01-packaged-log-path-and-ingress) · [Proposed ownership decision](adr/0002-authoritative-log-ownership.md)
+
 | Boundary | Data and authority | Controls visible in source | Qualification needed |
 | --- | --- | --- | --- |
 | Browser → Argo CD API | A signed-in user's inventory request and host-provided Application/resource context | `ui/src/extension.tsx` calls the same-origin native application API and requests selected fields. The inspector renders named resource fields and owner references. `window` registrations use host React. | Verify session/RBAC behavior, namespace-qualified links, context shapes, root paths, and extension lifecycle on the real UI. The Playwright fixture serves a static list. |

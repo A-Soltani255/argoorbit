@@ -49,13 +49,36 @@ The `host` job on [`c942f8a`](https://github.com/soltaninasab/argoorbit/commit/c
 - **PASS** for G01 workflow and shell lint and scoped G13 self-review. `actionlint` 1.7.12 and `shellcheck --severity=warning scripts/check-argocd-proxy-fixture.sh` with ShellCheck 0.12.0 reported no diagnostics. The fixture uses temporary credentials, a loopback Kubernetes API and a restricted Argo CD role for the positive request. Read-only checkout credentials are discarded. The final workflow limits the privileged Kind job to in-repository PRs and authorized manual runs on hosted runners.
 - The target in this subset is Argo CD's version API. G04 end-to-end log scope, shared header injection into ArgoOrbit, provider-call assertions, and Kubernetes NetworkPolicy enforcement remain open. The native proxy returns HTTP 401 for these RBAC denials. The separate ArgoOrbit handler fixture records HTTP 403 for backend scope denials.
 
+## 2026-12-18 M2-01 recovery and fixture startup
+
+- Recovery checked the index, tracked worktree, nonignored untracked files, branch history and the remote draft head. All agreed at `bf95825` with a clean worktree. The source/Helm and native proxy jobs at that head were successful. The outstanding change was the packaged log-path fixture. [Source and Helm](https://github.com/soltaninasab/argoorbit/actions/runs/50358153745) · [Native proxy](https://github.com/soltaninasab/argoorbit/actions/runs/50358153763)
+- **FAIL** in the first packaged fixture run at `1a9ca42`. Both images built and loaded. The synthetic provider pod showed `RunContainerError` while waiting for its rollout. The log authorization assertions did not execute. The fixture image now copies the provider executable with mode `0555` so the non-root user can run it under the fixture's private `umask`. The workflow reports Kubernetes warning events on startup failure. [Failed run](https://github.com/soltaninasab/argoorbit/actions/runs/50396964090) · [Fixture correction](https://github.com/soltaninasab/argoorbit/commit/29288b110e2e7d94cc7cb6028ad5acc0550274b9)
+- **FAIL** in the overlapping run at `376df17` before that correction. The provider rollout timed out again, so the new scope and ingress assertions did not execute. [Overlapping run](https://github.com/soltaninasab/argoorbit/actions/runs/50397417761)
+- **BLOCKED** on attempt 1 at `29288b1`. The Argo CD host could not complete its rollout after Amazon ECR Public returned HTTP 429 for the pinned Redis image. The job removed the cluster before any ArgoOrbit assertions ran. The same host job was retried with its pinned inputs. [Registry-limited attempt](https://github.com/soltaninasab/argoorbit/actions/runs/50397732617/attempts/1)
+- The fixture now gets Redis from the Docker Official Image registry. The downloaded manifest matched the `linux/amd64` digest from the previous ECR index byte for byte (`sha256:de4d18872bf67ad0bd62224a712263975ca1d53b9b1d0d5d076082e7fa887890`). This pin is for the hosted fixture. [Registry pin](https://github.com/soltaninasab/argoorbit/commit/bb27aa054693f86a688b210f2a1be364d92b61ec)
+
+## 2026-12-18 M2-01 packaged log path and ingress
+
+Attempt 2 of the fixture job at `29288b1` passed on Ubuntu 24.04 with Kind 0.33.0, Kubernetes 1.35.8, Argo CD 3.6.7 and Helm 3.22.2. Docker built the repository backend image locally (`sha256:49f4edcd62be2065a70672a71c3fba57f572b29a58226c80c34305cb715516c4`, local image ID). The packaged chart `argoorbit-0.1.0-dev.0.tgz` installed with SHA-256 `29da9ab9e0f5865c0357b2253a3c08370cbb90c755ca6bbfe7475359db7b494b`. Kind removed the cluster after validation. [Passing job](https://github.com/soltaninasab/argoorbit/actions/runs/50397732617/job/155495658453)
+
+The same fixture passed at `bb27aa0` after the registry pin change. The job recorded local backend image ID `sha256:bc97be9b888d45ef295f50e86e8ea78472a7049b102cf769f7fb2ce540241d0b` and installed chart SHA-256 `d54f087131bd83ee82ff47360857beabf9bfdff6b85a9124cd677322c15a8713`. [Verification after registry pin](https://github.com/soltaninasab/argoorbit/actions/runs/50399021554/job/155496329396)
+
+| Gate subset | Check and observed result |
+| --- | --- |
+| G01 source hygiene | **PASS.** `git diff --check`, actionlint 1.7.12 with ShellCheck 0.12.0, `shellcheck -x -s bash --severity=warning` on the fixture scripts, and `gofmt`, `go vet` and local build of `scripts/fixtures/log-provider.go`. |
+| G04 Secret, scope and provider | **PASS.** `bash scripts/check-argocd-proxy-fixture.sh` returned the exact projected synthetic record over verified TLS for the authorized named grant. The provider received exactly one query with the expected API key and exact scope/search filters. URL-only, wrong cluster, wrong project and direct backend access returned 403. Application and extension RBAC denials returned 401. The provider counter remained at one. |
+| G06 package install and ingress | **PASS** in disposable Kind. `helm lint charts/argoorbit --strict --set-string providerCAConfigMap=argoorbit-provider-ca` and local default/CA renders passed with Helm 3.22.2. The fixture installed the package with `helm install --wait`, verified ingress through Argo CD, and measured backend connection timeouts from both disallowed pods after successful control connections. |
+| G13 scoped review | **PASS.** Reviewed proxy Secret injection, backend and provider certificate validation, the read-only CA volume, pre-query denial and counter assertions, and the two network-policy selectors. The test uses synthetic records and keys, discards checkout credentials, and runs Kind on an ephemeral hosted runner. Full G07 and independent release review remain open. |
+
+The real-host test covers the ArgoOrbit path through the synthetic provider, including CA mounts and scoped deployment traffic. Application lifecycle and Pod ownership, vendor Elasticsearch behavior, host browser workflows, and chart upgrade/rollback remain separate gates.
+
 ## Qualification gaps
 
 | Gate | State and remaining evidence |
 | --- | --- |
-| G02 OCI | **BLOCKED** for artifact qualification. The hosted fixture provides Docker. ArgoOrbit image build and digest evidence remains pending. |
-| G04 log isolation, G05 host browser | **BLOCKED** for end-to-end qualification. A patched disposable host is available in CI. The ArgoOrbit backend/provider, tenant lifecycle, and real-browser cases remain pending. |
-| G06 Kubernetes | **BLOCKED** for full chart qualification. The fixture verifies the upstream host install. ArgoOrbit package deployment, upgrades, schema and policy work remains pending. |
+| G02 OCI | **BLOCKED** for release artifact qualification. The fixture built and ran a local backend image. Frontend image, mirror and exact candidate digest evidence remains pending. |
+| G04 lifecycle, G05 host browser | **BLOCKED** for full qualification. The packaged log fixture passes scoped allow/deny cases. Dynamic ownership, real Elasticsearch and real-browser cases remain pending. |
+| G06 Kubernetes | **BLOCKED** for full chart qualification. Package installation and ingress passed on disposable Kind. Upgrades, rollback, schema, policy matrix and supported CNI coverage remain pending. |
 | G07 security review | **BLOCKED.** Source review and npm advisory check performed. Full scanner, base-image and workflow pin review need the M9 toolchain and candidate inputs. |
 | G08 performance, G09 recovery | **BLOCKED.** Representative workloads, budgets and failure fixture are pending. |
 | G10 offline | **BLOCKED.** Requires built image digests, transfer package and a restricted-network environment. |

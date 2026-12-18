@@ -1,6 +1,6 @@
 # Development status
 
-**Milestone** M2-01 integration and security correctness in progress · **Branch** `feat/argoorbit-initial-release` · **Baseline** `f087746bc7d5513c9111d65b0e14ad95e0916e3f` · [Draft PR #1](https://github.com/soltaninasab/argoorbit/pull/1)
+**Milestone** M2-01 fixture verified, M2-02 awaiting an ownership decision · **Branch** `feat/argoorbit-initial-release` · **Baseline** `f087746bc7d5513c9111d65b0e14ad95e0916e3f` · [Draft PR #1](https://github.com/soltaninasab/argoorbit/pull/1)
 
 ## Completed work
 
@@ -10,16 +10,17 @@
 - Implemented and locally validated M0-01 in the Go handler with 12 authorization cases plus formatting, vet and build. Log search denies server-address or ambiguous destination contexts and repeated identity headers before contacting Elasticsearch. The configured named grant retains its existing query and output contract. Use the guidance in [README.md](../../README.md) when evaluating an experimental install. [M0-01 source commit](https://github.com/soltaninasab/argoorbit/commit/e9150d2e95b4244e5db7028e710c8722ada5b181)
 - Completed M1-01. PR CI uses immutable Action references, pinned Go and Node, and a separate checksum-pinned Helm job. Both Ubuntu jobs passed, and Helm rendered the packaged and source charts identically on Windows and Ubuntu. [M1-01 evidence](EVIDENCE.md#2026-12-18-m1-01)
 - Verified the first M2-01 cases in disposable Kind. Argo CD 3.6.7 served HTTPS, the native proxy accepted a permitted app and extension request, and it returned HTTP 401 for a different app and an account without extension invoke. The fixture uses Argo CD's version endpoint and deletes the cluster on exit. [Native proxy evidence](EVIDENCE.md#2026-12-18-m2-01-native-proxy-rbac)
+- Verified the packaged ArgoOrbit backend through the patched Argo CD proxy in disposable Kind. Its Secret-backed key and private CA settings worked. One authorized request returned the exact scoped record and six denied requests added zero provider calls. Ingress was blocked for an unrelated pod in the Argo CD namespace and a matching label in another namespace. [Packaged fixture evidence](EVIDENCE.md#2026-12-18-m2-01-packaged-log-path-and-ingress)
 
 ## Open work and blockers
 
-- The patched Argo CD host and synthetic identities are available through CI. P0 M2-01 still requires log-provider and NetworkPolicy verification. M2-02 requires an authoritative lifecycle/ownership design. Keep live log access outside qualification scope.
-- Production qualification is open across real-host, deployment lifecycle, full security and dependency review, performance, operations, offline and release-candidate gates. No version or artifact is declared supported. The scorecard baseline is **56/140**.
+- M2-02 requires a decision on eligibility for departed Pods and authority to read current ownership and stable cluster identity. Keep live log access outside qualification scope. [Proposed ADR](../architecture/adr/0002-authoritative-log-ownership.md)
+- Production qualification is open across host browser, deployment lifecycle, full security and dependency review, performance, operations, offline and release-candidate gates. The maturity score is **57/140**.
 - License, canonical module path and public distribution destinations remain owner decisions. Existing module and chart defaults are documented in [COMPATIBILITY.md](COMPATIBILITY.md). The FMRA environment does not have authorization for this work.
 
 ## Exact next action
 
-Extend `scripts/check-argocd-proxy-fixture.sh` to route a second extension to the ArgoOrbit backend installed from the packaged chart, with the existing credentials Secret and an Argo CD Secret-backed header reference. Use a synthetic TLS Elasticsearch fixture that records calls. Verify one authorized `in-cluster` request returns the scoped fixture record, then verify a URL-only destination and an unauthorized application produce no provider call. Run these checks in the same disposable workflow before qualifying NetworkPolicy and lifecycle. [M2 acceptance](ROADMAP.md#prioritized-backlog)
+Resolve the owner decision in [ADR 0002](../architecture/adr/0002-authoritative-log-ownership.md). If the current-ownership contract is approved, use the disposable host to verify a scoped Application and resource-tree lookup and establish an immutable cluster binding. Then add an Application recreation test that requires denial and zero provider calls before changing the grant format. [M2 acceptance](ROADMAP.md#prioritized-backlog)
 
 ## Tools and handoff
 
