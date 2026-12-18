@@ -3,7 +3,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"reflect"
@@ -24,6 +27,13 @@ const expectedQuery = `{
 }`
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "check-ingress" {
+		if err := checkIngress(os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		log.Print("Control connection succeeded and backend ingress timed out")
+		return
+	}
 	key := os.Getenv("ELASTIC_API_KEY")
 	if key == "" {
 		log.Fatal("missing fixture API key")
@@ -57,4 +67,25 @@ func main() {
 	})
 	server := &http.Server{Addr: ":8443", Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
 	log.Fatal(server.ListenAndServeTLS("/tls/tls.crt", "/tls/tls.key"))
+}
+
+func checkIngress(backendIP string) error {
+	if net.ParseIP(backendIP) == nil {
+		return errors.New("expected the fixture backend Pod IP")
+	}
+	control, err := net.DialTimeout("tcp", "fixture-log-provider.argocd.svc:443", 3*time.Second)
+	if err != nil {
+		return fmt.Errorf("fixture control connection: %w", err)
+	}
+	_ = control.Close()
+	backend, err := net.DialTimeout("tcp", net.JoinHostPort(backendIP, "8443"), 3*time.Second)
+	if err == nil {
+		_ = backend.Close()
+		return errors.New("fixture backend accepted unauthorized ingress")
+	}
+	var networkError net.Error
+	if !errors.As(err, &networkError) || !networkError.Timeout() {
+		return fmt.Errorf("expected policy drop: %w", err)
+	}
+	return nil
 }

@@ -37,6 +37,8 @@ data:
   policy.csv: |
     p, fixture-viewer, applications, get, default/fixture-visible, allow
     p, fixture-viewer, applications, get, default/fixture-url, allow
+    p, fixture-viewer, applications, get, default/fixture-wrong-cluster, allow
+    p, fixture-viewer, applications, get, default/fixture-wrong-project, allow
     p, fixture-viewer, extensions, invoke, argoorbit-fixture, allow
     p, fixture-viewer, extensions, invoke, argoorbit-log-fixture, allow
     p, fixture-no-invoke, applications, get, default/fixture-visible, allow
@@ -63,7 +65,7 @@ spec:
 YAML
 kubectl -n argocd rollout status deployment/argocd-server --timeout=120s
 
-for app in fixture-visible fixture-hidden fixture-url; do
+for app in fixture-visible fixture-hidden fixture-url fixture-wrong-cluster fixture-wrong-project; do
   destination='name: in-cluster'
   if [[ "$app" == fixture-url ]]; then
     destination='server: https://kubernetes.default.svc'
@@ -141,15 +143,21 @@ test "$(provider_count)" = 1
 printf 'Scoped log request returned one projected fixture record\n'
 
 denied_url=$(proxy_request "$viewer" fixture-url "$log_route" --output /dev/null --write-out '%{http_code}')
+denied_cluster=$(proxy_request "$viewer" fixture-wrong-cluster "$log_route" --output /dev/null --write-out '%{http_code}')
+denied_project=$(proxy_request "$viewer" fixture-wrong-project "$log_route" --output /dev/null --write-out '%{http_code}')
 denied_log_app=$(proxy_request "$viewer" fixture-hidden "$log_route" --output /dev/null --write-out '%{http_code}')
 denied_log_extension=$(proxy_request "$no_invoke" fixture-visible "$log_route" --output /dev/null --write-out '%{http_code}')
 denied_direct=$(curl --silent --show-error --cacert argoorbit-logs.crt --noproxy '*' --connect-timeout 3 --max-time 5 \
   --resolve argoorbit-logs.argocd.svc:20443:127.0.0.1 --output /dev/null --write-out '%{http_code}' \
   https://argoorbit-logs.argocd.svc:20443/v1/logs)
-printf 'Log denials URL=%s app=%s extension=%s direct=%s\n' "$denied_url" "$denied_log_app" "$denied_log_extension" "$denied_direct"
+printf 'Log denials URL=%s cluster=%s project=%s app=%s extension=%s direct=%s\n' \
+  "$denied_url" "$denied_cluster" "$denied_project" "$denied_log_app" "$denied_log_extension" "$denied_direct"
 test "$denied_url" = 403
+test "$denied_cluster" = 403
+test "$denied_project" = 403
 test "$denied_log_app" = 401
 test "$denied_log_extension" = 401
 test "$denied_direct" = 403
 test "$(provider_count)" = 1
 printf 'Denied requests made zero additional provider calls\n'
+check_log_ingress

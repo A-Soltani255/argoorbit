@@ -32,11 +32,15 @@ DOCKERFILE
   kubectl -n argocd create configmap argoorbit-provider-ca --from-file=ca.crt=fixture-log-provider.crt
 
   jq -n '
+    def grant($project; $cluster):
+      {Project:$project,Cluster:$cluster,Namespace:"default",PodUIDs:["fixture-pod"]};
     {Endpoint:"https://fixture-log-provider.argocd.svc",Index:"fixture-logs",TimeField:"timestamp",
      MessageField:"message",ClusterField:"cluster",NamespaceField:"namespace",PodUIDField:"pod_uid",
-     Applications: (["argocd:fixture-visible","argocd:fixture-hidden","argocd:fixture-url"] |
-       map({key:., value:{Project:"default",Cluster:"in-cluster",Namespace:"default",PodUIDs:["fixture-pod"]}}) |
-       from_entries)}' > config.json
+     Applications:{"argocd:fixture-visible":grant("default"; "in-cluster"),
+       "argocd:fixture-hidden":grant("default"; "in-cluster"),
+       "argocd:fixture-url":grant("default"; "in-cluster"),
+       "argocd:fixture-wrong-cluster":grant("default"; "another-cluster"),
+       "argocd:fixture-wrong-project":grant("another-project"; "in-cluster")}}' > config.json
   kubectl -n argocd create configmap argoorbit-config --from-file=config.json
 
   kubectl -n argocd apply -f - <<'YAML'
@@ -91,4 +95,46 @@ YAML
   helm install argoorbit-logs "${packages[0]}" --namespace argocd --wait --timeout 90s \
     --set-string image=argoorbit-backend:ci --set replicas=1 \
     --set-string tlsSecret=argoorbit-logs-tls --set-string providerCAConfigMap=argoorbit-provider-ca
+}
+
+check_log_ingress() {
+  local backend_ip
+  backend_ip=$(kubectl -n argocd get pods -l app.kubernetes.io/instance=argoorbit-logs \
+    -o jsonpath='{.items[0].status.podIP}')
+  kubectl -n argocd exec deploy/fixture-log-provider -- /provider check-ingress "$backend_ip"
+  kubectl create namespace argoorbit-fixture-other
+  kubectl -n argoorbit-fixture-other apply -f - <<YAML
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: check-log-ingress
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 30
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: argocd-server}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: probe
+        image: argoorbit-log-provider:ci
+        imagePullPolicy: Never
+        args: [check-ingress, "$backend_ip"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: ["ALL"]}
+YAML
+  if ! kubectl -n argoorbit-fixture-other wait --for=condition=complete job/check-log-ingress --timeout=40s; then
+    kubectl -n argoorbit-fixture-other logs job/check-log-ingress >&2
+    return 1
+  fi
+  kubectl -n argoorbit-fixture-other logs job/check-log-ingress
+  printf 'Ingress denied for an unlabeled pod and a matching label in another namespace\n'
 }
