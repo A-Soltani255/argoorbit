@@ -1,5 +1,7 @@
 # ArgoOrbit implementation plan
 
+Current engineering milestones, release blockers, and reproducible results are maintained in the [development roadmap](docs/development/ROADMAP.md), [status](docs/development/STATUS.md), and [evidence log](docs/development/EVIDENCE.md). The notes below describe the initial implementation.
+
 | Phase | Acceptance evidence | Status |
 | --- | --- | --- |
 | Foundation | Buildable source, engineering rules, brand | In progress |

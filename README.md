@@ -3,7 +3,7 @@
 # ArgoOrbit
 GitOps Beyond Deployment
 
-ArgoOrbit adds a searchable application inventory and a read-only resource tab to Argo CD. This development branch also contains an experimental Elasticsearch log search. See [the implementation plan](PLAN.md) for release status.
+ArgoOrbit adds a searchable application inventory and a read-only resource tab to Argo CD. This development branch also contains an experimental Elasticsearch log search. See the [development status](docs/development/STATUS.md) for current evidence and the [implementation plan](PLAN.md) for product scope.
 
 ![Sample inventory](docs/screenshots/inventory-light.png)
 
@@ -17,6 +17,8 @@ Build the extension image from the repository root with `docker build -f images/
 The Go service accepts HTTPS on 8443. Supply ARGOORBIT_CONFIG with the path to a mounted [configuration file](deploy/examples/elasticsearch.json), TLS_CERT_FILE and TLS_KEY_FILE with server certificate paths, and ARGOORBIT_PROXY_KEY with a random shared secret of at least 32 bytes. Set ELASTIC_API_KEY from a Secret and restrict its index privileges. SSL_CERT_FILE can point to a custom CA bundle. Use a private Service accessible only from Argo CD servers and configure their trust store for the serving certificate.
 
 Enable server.enable.proxy.extension and register an extension named argoorbit with its HTTPS backend URL. Configure X-ArgoOrbit-Proxy-Key as a server-injected secret header. Grant extensions/invoke for argoorbit only to roles that need logs. The caller also needs applications/get. Search runs from the Application resource tab and returns at most 100 records from the past hour. Select exact-match keyword fields and a log message field retrievable via Elasticsearch fields. The operator owns the cluster/namespace/pod UID grant list and must revoke stale mappings before transferring or recreating an application. Log messages may contain sensitive application output. Configure ingestion redaction before enabling access.
+
+Limit log search to disposable environments with synthetic data until host isolation is qualified. Use an Argo CD version patched for [GHSA-fjhc-m6c2-3224](https://github.com/argoproj/argo-cd/security/advisories/GHSA-fjhc-m6c2-3224), and keep the backend private to Argo CD. Each log grant requires a named Application destination (`spec.destination.name`) that matches the configured `Cluster`. Server-address destinations, conflicting destination headers, and repeated identity headers receive HTTP 403. Inventory can still display Applications that use `spec.destination.server`.
 
 ## Status
 No Argo CD version or Kubernetes distribution has completed runtime qualification. Elasticsearch support is experimental with static scope mappings. Metrics, Loki, Hubble, events, alerts, Trivy, Kyverno, interactive topology, release publishing and offline validation remain open. No published images or supported chart release are available. Apache-2.0 is proposed pending owner approval.
