@@ -1,0 +1,140 @@
+# Sourced by check-argocd-proxy-fixture.sh after it verifies the cluster.
+
+deploy_log_fixture() {
+  local repo_root=$1
+  local app
+  local -a packages
+
+  mkdir -p provider-image chart
+  CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o provider-image/provider "$repo_root/scripts/fixtures/log-provider.go"
+  docker build -t argoorbit-log-provider:ci -f - provider-image <<'DOCKERFILE'
+FROM scratch
+COPY --chmod=0555 provider /provider
+USER 65532:65532
+ENTRYPOINT ["/provider"]
+DOCKERFILE
+  docker build -t argoorbit-backend:ci -f "$repo_root/images/backend.Dockerfile" "$repo_root"
+  docker image inspect argoorbit-backend:ci --format 'ArgoOrbit backend image ID {{.Id}}'
+  kind load docker-image --name "$KIND_CLUSTER" argoorbit-backend:ci argoorbit-log-provider:ci
+
+  openssl rand -hex 32 | tr -d '\n' > proxy.key
+  openssl rand -hex 32 | tr -d '\n' > elastic.key
+  for app in argoorbit-logs fixture-log-provider; do
+    openssl req -x509 -newkey rsa:2048 -noenc -days 1 -subj "/CN=$app.argocd.svc" \
+      -addext "subjectAltName=DNS:$app.argocd.svc" -keyout "$app.key" -out "$app.crt" 2>/dev/null
+    kubectl -n argocd create secret tls "$app-tls" --key="$app.key" --cert="$app.crt"
+  done
+  kubectl -n argocd create secret generic argoorbit-credentials \
+    --from-file=ARGOORBIT_PROXY_KEY=proxy.key --from-file=ELASTIC_API_KEY=elastic.key
+  kubectl -n argocd create secret generic fixture-provider-credentials --from-file=ELASTIC_API_KEY=elastic.key
+  jq -n --rawfile key proxy.key '{stringData:{"argoorbit.fixture.proxy":$key}}' |
+    kubectl -n argocd patch secret argocd-secret --type merge --patch-file /dev/stdin
+  kubectl -n argocd create configmap argoorbit-provider-ca --from-file=ca.crt=fixture-log-provider.crt
+
+  jq -n '
+    def grant($project; $cluster):
+      {Project:$project,Cluster:$cluster,Namespace:"default",PodUIDs:["fixture-pod"]};
+    {Endpoint:"https://fixture-log-provider.argocd.svc",Index:"fixture-logs",TimeField:"timestamp",
+     MessageField:"message",ClusterField:"cluster",NamespaceField:"namespace",PodUIDField:"pod_uid",
+     Applications:{"argocd:fixture-visible":grant("default"; "in-cluster"),
+       "argocd:fixture-hidden":grant("default"; "in-cluster"),
+       "argocd:fixture-url":grant("default"; "in-cluster"),
+       "argocd:fixture-wrong-cluster":grant("default"; "another-cluster"),
+       "argocd:fixture-wrong-project":grant("another-project"; "in-cluster")}}' > config.json
+  kubectl -n argocd create configmap argoorbit-config --from-file=config.json
+
+  kubectl -n argocd apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fixture-log-provider
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: fixture-log-provider}
+  template:
+    metadata:
+      labels: {app: fixture-log-provider}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: provider
+        image: argoorbit-log-provider:ci
+        imagePullPolicy: Never
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: ["ALL"]}
+        envFrom:
+        - secretRef: {name: fixture-provider-credentials}
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8443, scheme: HTTPS}
+        volumeMounts:
+        - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+      - name: tls
+        secret: {secretName: fixture-log-provider-tls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fixture-log-provider
+spec:
+  selector: {app: fixture-log-provider}
+  ports: [{name: https, port: 443, targetPort: 8443}]
+YAML
+  kubectl -n argocd rollout status deployment/fixture-log-provider --timeout=90s
+  helm package "$repo_root/charts/argoorbit" --destination chart
+  packages=(chart/*.tgz)
+  test "${#packages[@]}" -eq 1
+  sha256sum "${packages[0]}"
+  helm install argoorbit-logs "${packages[0]}" --namespace argocd --wait --timeout 90s \
+    --set-string image=argoorbit-backend:ci --set replicas=1 \
+    --set-string tlsSecret=argoorbit-logs-tls --set-string providerCAConfigMap=argoorbit-provider-ca
+}
+
+check_log_ingress() {
+  local backend_ip
+  backend_ip=$(kubectl -n argocd get pods -l app.kubernetes.io/instance=argoorbit-logs \
+    -o jsonpath='{.items[0].status.podIP}')
+  kubectl -n argocd exec deploy/fixture-log-provider -- /provider check-ingress "$backend_ip"
+  kubectl create namespace argoorbit-fixture-other
+  kubectl -n argoorbit-fixture-other apply -f - <<YAML
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: check-log-ingress
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 30
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: argocd-server}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: probe
+        image: argoorbit-log-provider:ci
+        imagePullPolicy: Never
+        args: [check-ingress, "$backend_ip"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: ["ALL"]}
+YAML
+  if ! kubectl -n argoorbit-fixture-other wait --for=condition=complete job/check-log-ingress --timeout=40s; then
+    kubectl -n argoorbit-fixture-other logs job/check-log-ingress >&2
+    return 1
+  fi
+  kubectl -n argoorbit-fixture-other logs job/check-log-ingress
+  printf 'Ingress denied for an unlabeled pod and a matching label in another namespace\n'
+}

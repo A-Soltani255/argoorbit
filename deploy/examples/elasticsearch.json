@@ -1,0 +1,20 @@
+{
+  "Endpoint": "https://elasticsearch.monitoring.svc:9200",
+  "Index": "logs-kubernetes-*",
+  "TimeField": "@timestamp",
+  "MessageField": "message",
+  "ClusterField": "orchestrator.cluster.name",
+  "NamespaceField": "kubernetes.namespace",
+  "PodUIDField": "kubernetes.pod.uid",
+  "Applications": {
+    "argocd:payments": {
+      "Project": "finance",
+      "Cluster": "east",
+      "Namespace": "payments",
+      "PodUIDs": [
+        "replace-with-observed-pod-uid"
+      ]
+    }
+  }
+}
+
