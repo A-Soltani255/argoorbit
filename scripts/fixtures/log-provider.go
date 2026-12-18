@@ -1,0 +1,60 @@
+// The disposable integration fixture exposes one synthetic Elasticsearch record.
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+	"reflect"
+	"sync/atomic"
+	"time"
+)
+
+const expectedQuery = `{
+  "query":{"bool":{"filter":[
+    {"term":{"cluster":"in-cluster"}},
+    {"term":{"namespace":"default"}},
+    {"terms":{"pod_uid":["fixture-pod"]}},
+    {"range":{"timestamp":{"gte":"now-1h","lte":"now"}}},
+    {"match_phrase":{"message":"scope-probe"}}
+  ]}},
+  "_source":false,"fields":["timestamp","message"],"size":100,
+  "sort":[{"timestamp":"desc"}],"timeout":"5s","track_total_hits":false
+}`
+
+func main() {
+	key := os.Getenv("ELASTIC_API_KEY")
+	if key == "" {
+		log.Fatal("missing fixture API key")
+	}
+	var expected any
+	if err := json.Unmarshal([]byte(expectedQuery), &expected); err != nil {
+		log.Fatal(err)
+	}
+	var calls atomic.Uint64
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /fixture-count", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(calls.Load())
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/fixture-logs/_search" || r.Header.Get("Authorization") != "ApiKey "+key {
+			http.Error(w, "unexpected fixture request", http.StatusBadRequest)
+			return
+		}
+		var query any
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&query); err != nil || !reflect.DeepEqual(query, expected) {
+			http.Error(w, "unexpected fixture query", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"hits":{"hits":[{"fields":{"timestamp":["2026-01-01T00:00:00Z"],"message":["scope-probe fixture record"],"ignored":["must not be returned"]}}]}}`))
+	})
+	server := &http.Server{Addr: ":8443", Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
+	log.Fatal(server.ListenAndServeTLS("/tls/tls.crt", "/tls/tls.key"))
+}

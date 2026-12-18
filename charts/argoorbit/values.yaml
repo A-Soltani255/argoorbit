@@ -8,6 +8,8 @@ configMap: argoorbit-config
 credentialsSecret: argoorbit-credentials
 # Existing kubernetes.io/tls Secret for the Service DNS name.
 tlsSecret: argoorbit-tls
+# Optional existing ConfigMap with a ca.crt PEM bundle for the Elasticsearch client.
+providerCAConfigMap: ""
 # Existing registry credential references.
 imagePullSecrets: []
 # Namespace and pod labels identifying the allowed Argo CD server clients.

@@ -31,6 +31,9 @@ spec:
             - {name: ARGOORBIT_CONFIG, value: /config/config.json}
             - {name: TLS_CERT_FILE, value: /tls/tls.crt}
             - {name: TLS_KEY_FILE, value: /tls/tls.key}
+            {{- if .Values.providerCAConfigMap }}
+            - {name: SSL_CERT_FILE, value: /provider-ca/ca.crt}
+            {{- end }}
           readinessProbe:
             httpGet: {path: /healthz, port: https, scheme: HTTPS}
           livenessProbe:
@@ -38,11 +41,20 @@ spec:
           volumeMounts:
             - {name: config, mountPath: /config, readOnly: true}
             - {name: tls, mountPath: /tls, readOnly: true}
+            {{- if .Values.providerCAConfigMap }}
+            - {name: provider-ca, mountPath: /provider-ca, readOnly: true}
+            {{- end }}
       volumes:
         - name: config
           configMap: {name: {{ .Values.configMap | quote }}}
         - name: tls
           secret: {secretName: {{ .Values.tlsSecret | quote }}}
+        {{- if .Values.providerCAConfigMap }}
+        - name: provider-ca
+          configMap:
+            name: {{ .Values.providerCAConfigMap | quote }}
+            items: [{key: ca.crt, path: ca.crt}]
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

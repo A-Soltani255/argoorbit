@@ -53,18 +53,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install checksum-pinned Helm
-        env:
-          HELM_VERSION: v3.22.2
-          HELM_SHA256: ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
-        run: |
-          helm_dir=$(mktemp -d "$RUNNER_TEMP/argoorbit-helm.XXXXXXXX")
-          filename="helm-$HELM_VERSION-linux-amd64.tar.gz"
-          archive="$helm_dir/$filename"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-            --retry 2 --max-time 60 --output "$archive" "https://get.helm.sh/$filename"
-          printf '%s  %s\n' "$HELM_SHA256" "$archive" | sha256sum --check
-          tar -xzf "$archive" -C "$helm_dir" linux-amd64/helm
-          printf '%s\n' "$helm_dir/linux-amd64" >> "$GITHUB_PATH"
+        run: bash scripts/install-ci-helm.sh
       - name: Lint, package, and compare chart renders
         run: |
           helm version --short
